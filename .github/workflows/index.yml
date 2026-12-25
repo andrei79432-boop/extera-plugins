@@ -1,0 +1,30 @@
+name: Build exteraGram Plugin Index
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'plugins/**'
+      - 'build_index.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate extera-plugins.json
+        run: python build_index.py
+      - name: Commit index
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add extera-plugins.json
+          git diff --staged --quiet || git commit -m "chore: update extera-plugins.json"
+          git push
