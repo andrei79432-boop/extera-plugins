@@ -11,7 +11,7 @@ __description__ = "Плавное 120 FPS вогнутое сужение чат
 __author__ = "@itsmert1k and Gemini"
 __version__ = "2.7.0"
 __icon__ = "exteraPlugins/1"
-__app_version__ = ">=12.5.1"
+__min_version__ = "13.1.1"
 __sdk_version__ = ">=1.4.4.3"
 
 VERSION_NAMES = [
