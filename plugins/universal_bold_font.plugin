@@ -1,0 +1,171 @@
+
+import os
+import urllib.request
+from base_plugin import BasePlugin, MethodHook
+from ui.settings import Header, Switch, Selector, Divider
+from hook_utils import find_class
+from java import jclass
+
+__id__ = "universal_bold_font"
+__name__ = "Universal Bold Font"
+__description__ = "Делает шрифт по всему интерфейсу Telegram (чаты, поле ввода, меню) жирнее без увеличения размера или применяет пиксельный шрифт Minecraft."
+__author__ = "@itsmert1k • Gemini"
+__version__ = "1.1.0"
+__icon__ = "Vidzhst/1"
+__min_version__ = "13.1.1"
+MINECRAFT_FONT_URL = "".join([
+    "https://",
+    "raw.",
+    "github",
+    "usercontent",
+    ".com/",
+    "andrei79432-boop/",
+    "extera-plugins/",
+    "main/",
+    "minecraft.ttf"
+])
+
+def _is_ru():
+    try:
+        LocaleController = jclass("org.telegram.messenger.LocaleController")
+        lang = LocaleController.getInstance().getCurrentLocale().getLanguage()
+        return str(lang).startswith("ru")
+    except Exception:
+        return False
+
+class TypefaceHook(MethodHook):
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def after_hooked_method(self, param):
+        if not self.plugin.get_setting("enabled", True):
+            return
+        mode = self.plugin.get_setting("mode", 0)
+        res = param.getResult()
+        if res is None:
+            return
+        try:
+            Typeface = jclass("android.graphics.Typeface")
+            if mode == 1:
+                param.setResult(Typeface.create(res, Typeface.BOLD))
+            elif mode == 2:
+                mc_tf = self.plugin.get_minecraft_typeface()
+                if mc_tf is not None:
+                    param.setResult(mc_tf)
+        except Exception:
+            pass
+
+class ViewFontHook(MethodHook):
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def after_hooked_method(self, param):
+        if not self.plugin.get_setting("enabled", True):
+            return
+        mode = self.plugin.get_setting("mode", 0)
+        target = param.thisObject
+        if target is None:
+            return
+        try:
+            if mode == 0:
+                if hasattr(target, "setFakeBoldText"):
+                    target.setFakeBoldText(True)
+                elif hasattr(target, "getPaint"):
+                    paint = target.getPaint()
+                    if paint is not None:
+                        paint.setFakeBoldText(True)
+            elif mode == 2:
+                mc_tf = self.plugin.get_minecraft_typeface()
+                if mc_tf is not None and hasattr(target, "setTypeface"):
+                    target.setTypeface(mc_tf)
+        except Exception:
+            pass
+class UniversalBoldFontPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._hooks = []
+        self._mc_tf = None
+
+    def _get_mc_font_path(self):
+        try:
+            AppLoader = jclass("org.telegram.messenger.ApplicationLoader")
+            base_dir = str(AppLoader.getFilesDirFixed().getAbsolutePath())
+            return os.path.join(base_dir, "universal_mc_font.ttf")
+        except Exception:
+            return ""
+
+    def get_minecraft_typeface(self):
+        if self._mc_tf is not None:
+            return self._mc_tf
+        path = self._get_mc_font_path()
+        if not path:
+            return None
+        try:
+            if not os.path.isfile(path) or os.path.getsize(path) < 1024:
+                urllib.request.urlretrieve(MINECRAFT_FONT_URL, path)
+            if os.path.isfile(path):
+                Typeface = jclass("android.graphics.Typeface")
+                self._mc_tf = Typeface.createFromFile(path)
+        except Exception:
+            self._mc_tf = None
+        return self._mc_tf
+
+    def on_plugin_load(self):
+        if self.get_setting("mode", 0) == 2:
+            self.get_minecraft_typeface()
+        self._install_hooks()
+
+    def on_plugin_unload(self):
+        for unhook in self._hooks:
+            try:
+                unhook.unhook()
+            except Exception:
+                pass
+        self._hooks.clear()
+
+    def _safe_hook_constructors(self, class_name, hook_obj):
+        try:
+            cls = find_class(class_name)
+            if cls is not None:
+                res = self.hook_all_constructors(cls, hook_obj)
+                if res:
+                    self._hooks.extend(res if isinstance(res, list) else [res])
+        except Exception:
+            pass
+
+    def _install_hooks(self):
+        try:
+            android_utils = find_class("org.telegram.messenger.AndroidUtilities")
+            if android_utils is not None:
+                res = self.hook_all_methods(android_utils, "getTypeface", TypefaceHook(self))
+                if res:
+                    self._hooks.extend(res if isinstance(res, list) else [res])
+        except Exception:
+            pass
+
+        self._safe_hook_constructors("android.text.TextPaint", ViewFontHook(self))
+        self._safe_hook_constructors("org.telegram.ui.Components.EditTextBoldCursor", ViewFontHook(self))
+        self._safe_hook_constructors("org.telegram.ui.ActionBar.SimpleTextView", ViewFontHook(self))
+
+    def create_settings(self):
+        ru = _is_ru()
+        return [
+            Header(text="Основные настройки" if ru else "General Settings"),
+            Switch(
+                key="enabled",
+                text="Включить кастомный шрифт" if ru else "Enable Custom Font",
+                default=True,
+                subtext="Перезапустите клиент после изменения" if ru else "Restart client after changing"
+            ),
+            Divider(),
+            Selector(
+                key="mode",
+                text="Режим шрифта" if ru else "Font Mode",
+                default=0,
+                items=[
+                    "FakeBold (жирнее без роста размера)" if ru else "FakeBold (bolder, same size)",
+                    "System Bold (жирное начертание)" if ru else "System Bold (bold typeface)",
+                    "Minecraft (шрифт Minecraft Rus)" if ru else "Minecraft (Minecraft Rus font)"
+                ]
+            ),
+        ]
