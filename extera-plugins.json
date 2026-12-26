@@ -2,7 +2,8 @@
   "schema": 1,
   "name": "itsmert1k Plugins",
   "author": "@itsmert1k",
-  "updated_at": "2026-12-25T21:03:30Z",
+  "icon": "https://raw.githubusercontent.com/andrei79432-boop/extera-plugins/main/repo.jpg",
+  "updated_at": "2026-12-26T07:32:26Z",
   "plugins": [
     {
       "id": "chat_scroll_anim",
