@@ -3,29 +3,30 @@ from typing import Any, List
 from android.graphics import Paint
 from base_plugin import BasePlugin, MethodHook
 from hook_utils import find_class
-from ui.settings import Header, Selector, Switch
+from ui.settings import Divider, Header, Selector, Switch
 
 __id__ = "chat_scroll_anim"
 __name__ = "Chat Scroll Animation"
-__description__ = "Плавное 120 FPS вогнутое сужение чатов по инерции (v1 и мягкая v2)"
-__author__ = "@itsmert1k and Gemini"
-__version__ = "2.7.0"
+__description__ = "Делает прокрутку чатов и переписок заметно приятнее — при быстром свайпе экран плавно сжимается к центру и мягко возвращается на место."
+__author__ = "@itsmert1k • Gemini"
+__version__ = "2.8.0"
 __icon__ = "Vidzhst/1"
 __min_version__ = "13.1.1"
 __sdk_version__ = ">=1.4.4.3"
 
 VERSION_NAMES = [
-    "v1 — Классическая (глубокая дуга)",
-    "v2 — Мягкая (уменьшенное сужение)",
+    "v1 • Классическая",
+    "v2 • Мягкая",
 ]
 
 STRENGTH_NAMES = [
-    "Средняя сила",
-    "Высокая сила",
-    "Максимальная сила",
+    "Средняя",
+    "Высокая",
+    "Максимальная",
 ]
 STRENGTH_MIN_SCALE_V1 = [0.80, 0.65, 0.50]
 STRENGTH_MIN_SCALE_V2 = [0.91, 0.84, 0.76]
+
 
 class ScrollStateHook(MethodHook):
     def __init__(self, plugin):
@@ -41,6 +42,7 @@ class ScrollStateHook(MethodHook):
         except Exception:
             pass
 
+
 class DispatchDrawHook(MethodHook):
     def __init__(self, plugin):
         self.plugin = plugin
@@ -53,6 +55,7 @@ class DispatchDrawHook(MethodHook):
             self.plugin.update_frame_state(rv)
         except Exception:
             pass
+
 
 class DrawChildHook(MethodHook):
     def __init__(self, plugin):
@@ -100,7 +103,6 @@ class DrawChildHook(MethodHook):
                     canvas.restore()
         except Exception:
             pass
-
 class ChatScrollAnimPlugin(BasePlugin):
     def __init__(self):
         super().__init__()
@@ -271,11 +273,51 @@ class ChatScrollAnimPlugin(BasePlugin):
 
     def create_settings(self) -> List[Any]:
         return [
-            Header(text="Вогнутое сужение при скролле"),
-            Switch(key="enabled", text="Включить сужение в списке чатов", default=True),
-            Selector(key="anim_version", text="Версия эффекта", default=1, items=VERSION_NAMES),
-            Selector(key="squeeze_strength", text="Сила вогнутости", default=1, items=STRENGTH_NAMES),
-            Switch(key="enable_in_chat", text="Сужение внутри переписки", default=False),
-            Switch(key="all_lists", text="Применять ко всем спискам", default=False),
-            Switch(key="black_bg", text="Чёрные края по бокам при сжатии", default=True),
+            Header(text="Основные настройки"),
+            Switch(
+                key="enabled",
+                text="Анимация в списке чатов",
+                subtext="Включает вогнутое сжатие при быстром свайпе",
+                default=True,
+                icon="msg_chats_remove",
+            ),
+            Divider(),
+            Header(text="Физика и поведение"),
+            Selector(
+                key="anim_version",
+                text="Профиль кривой",
+                default=1,
+                items=VERSION_NAMES,
+                icon="msg_custom_theme",
+            ),
+            Selector(
+                key="squeeze_strength",
+                text="Сила сжатия",
+                default=1,
+                items=STRENGTH_NAMES,
+                icon="msg_speed",
+            ),
+            Switch(
+                key="black_bg",
+                text="Чёрные поля по бокам",
+                subtext="Затемняет края экрана при сужении без замены обоев",
+                default=True,
+                icon="msg_theme",
+            ),
+            Divider(),
+            Header(text="Область применения"),
+            Switch(
+                key="enable_in_chat",
+                text="Внутри переписок",
+                subtext="Применять эффект при прокрутке сообщений в чате",
+                default=False,
+                icon="msg_message",
+            ),
+            Switch(
+                key="all_lists",
+                text="Все списки в приложении",
+                subtext="Контакты, настройки, участники групп и другие меню",
+                default=False,
+                icon="msg_list",
+            ),
         ]
