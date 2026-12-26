@@ -10,7 +10,7 @@ __name__ = "Chat Scroll Animation"
 __description__ = "Плавное 120 FPS вогнутое сужение чатов по инерции (v1 и мягкая v2)"
 __author__ = "@itsmert1k and Gemini"
 __version__ = "2.7.0"
-__icon__ = "exteraPlugins/1"
+__icon__ = "https://raw.githubusercontent.com/andrei79432-boop/extera-plugins/main/plugin.jpg"
 __min_version__ = "13.1.1"
 __sdk_version__ = ">=1.4.4.3"
 
