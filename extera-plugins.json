@@ -3,7 +3,7 @@
   "name": "itsmert1k Plugins",
   "author": "@itsmert1k",
   "icon": "https://raw.githubusercontent.com/andrei79432-boop/extera-plugins/main/repo.jpg",
-  "updated_at": "2026-12-26T07:32:26Z",
+  "updated_at": "2026-12-26T07:40:40Z",
   "plugins": [
     {
       "id": "chat_scroll_anim",
@@ -11,12 +11,12 @@
       "description": "Плавное 120 FPS вогнутое сужение чатов по инерции (v1 и мягкая v2)",
       "author": "@itsmert1k and Gemini",
       "version": "2.7.0",
-      "icon": "exteraPlugins/1",
+      "icon": "https://raw.githubusercontent.com/andrei79432-boop/extera-plugins/main/plugin.jpg",
       "sdk_version": ">=1.4.4.3",
       "file": "plugins/chat_scroll_anim.plugin",
-      "sha256": "c9e09949ba8090a7fc26e57c1cda617017015d458d1aa358e9a9bab5d758dace",
-      "size": 9670,
-      "updated_at": "2026-12-25T21:03:30Z"
+      "sha256": "d1b9ff641ce55e79b524896be62f287d2d01a88200bdd19d8a07361419aefb55",
+      "size": 9736,
+      "updated_at": "2026-12-26T07:40:40Z"
     }
   ]
 }
