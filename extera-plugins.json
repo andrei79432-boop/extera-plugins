@@ -3,20 +3,20 @@
   "name": "itsmert1k Plugins",
   "author": "@itsmert1k",
   "icon": "https://raw.githubusercontent.com/andrei79432-boop/extera-plugins/main/repo.jpg",
-  "updated_at": "2026-12-26T08:14:50Z",
+  "updated_at": "2026-12-26T09:01:27Z",
   "plugins": [
     {
       "id": "chat_scroll_anim",
       "name": "Chat Scroll Animation",
-      "description": "Плавное 120 FPS вогнутое сужение чатов по инерции (v1 и мягкая v2)",
-      "author": "@itsmert1k and Gemini",
-      "version": "2.7.0",
+      "description": "Делает прокрутку чатов и переписок заметно приятнее — при быстром свайпе экран плавно сжимается к центру и мягко возвращается на место.",
+      "author": "@itsmert1k • Gemini",
+      "version": "2.8.0",
       "icon": "Vidzhst/1",
       "sdk_version": ">=1.4.4.3",
       "file": "plugins/chat_scroll_anim.plugin",
-      "sha256": "11aa236e83522f71d75fecf11a50590d74614eac9d1849ab3dda591038e3696a",
-      "size": 9664,
-      "updated_at": "2026-12-26T08:14:50Z"
+      "sha256": "61236e7065f2bb68860485bd0ccaaca4f48c6c7d952a999a1b205898f43fc294",
+      "size": 10909,
+      "updated_at": "2026-12-26T09:01:27Z"
     }
   ]
 }
