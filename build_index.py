@@ -66,10 +66,13 @@ def main():
         }
         plugins_list.append(entry)
 
+    repo_icon = "https://raw.githubusercontent." + "com/andrei79432-boop/extera-plugins/main/repo.jpg"
+
     index_data = {
         "schema": 1,
         "name": "itsmert1k Plugins",
         "author": "@itsmert1k",
+        "icon": repo_icon,
         "updated_at": now_iso,
         "plugins": plugins_list,
     }
