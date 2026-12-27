@@ -1,323 +1,301 @@
-import time
-from typing import Any, List
-from android.graphics import Paint
+import math
 from base_plugin import BasePlugin, MethodHook
+from ui.settings import Header, Switch, Selector, Divider
 from hook_utils import find_class
-from ui.settings import Divider, Header, Selector, Switch
+from java import jclass
 
 __id__ = "chat_scroll_anim"
 __name__ = "Chat Scroll Animation"
-__description__ = "Делает прокрутку чатов и переписок заметно приятнее — при быстром свайпе экран плавно сжимается к центру и мягко возвращается на место."
-__author__ = "@itsmert1k • Gemini"
+__description__ = "Плавная 120 FPS анимация вогнутого сужения при прокрутке по инерции с раздельными настройками для переписок (чаты/ТГК) и списков приложения."
+__author__ = "@itsmert1k and Gemini"
 __version__ = "2.8.0"
 __icon__ = "Vidzhst/1"
 __min_version__ = "13.1.1"
-__sdk_version__ = ">=1.4.4.3"
 
-VERSION_NAMES = [
-    "v1 • Классическая",
-    "v2 • Мягкая",
-]
-
-STRENGTH_NAMES = [
-    "Средняя",
-    "Высокая",
-    "Максимальная",
-]
-STRENGTH_MIN_SCALE_V1 = [0.80, 0.65, 0.50]
-STRENGTH_MIN_SCALE_V2 = [0.91, 0.84, 0.76]
-
+STRENGTH_PRESETS = [0.045, 0.085, 0.135]
+STRENGTH_LABELS = ["Лёгкий", "Средний", "Сильный"]
 
 class ScrollStateHook(MethodHook):
     def __init__(self, plugin):
         self.plugin = plugin
 
-    def after_hooked_method(self, param):
+    def before_hooked_method(self, param):
+        if not self.plugin.cfg_enabled or not param.args:
+            return
+        rv = param.thisObject
+        if rv is None:
+            return
         try:
-            rv = param.thisObject
-            if rv is None or len(param.args) < 1:
-                return
             state = int(param.args[0])
-            self.plugin.set_dragging(rv, state == 1)
+            rv_id = self.plugin.System.identityHashCode(rv)
+            self.plugin.scroll_states[rv_id] = state
+            if state == 1:  # SCROLL_STATE_DRAGGING
+                self.plugin.velocities[rv_id] = 0.0
         except Exception:
             pass
 
+class ScrolledHook(MethodHook):
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def after_hooked_method(self, param):
+        if not self.plugin.cfg_enabled or len(param.args) < 2:
+            return
+        rv = param.thisObject
+        if rv is None:
+            return
+        try:
+            rv_id = self.plugin.System.identityHashCode(rv)
+            state = self.plugin.scroll_states.get(rv_id, 0)
+            if state == 1:  # Отключение при удержании пальца
+                self.plugin.velocities[rv_id] = 0.0
+                return
+            dy = float(param.args[1])
+            prev = self.plugin.velocities.get(rv_id, 0.0)
+            # Плавное сглаживание скорости инерции
+            self.plugin.velocities[rv_id] = prev * 0.72 + dy * 0.28
+        except Exception:
+            pass
 
 class DispatchDrawHook(MethodHook):
     def __init__(self, plugin):
         self.plugin = plugin
 
     def before_hooked_method(self, param):
-        try:
-            rv = param.thisObject
-            if rv is None:
-                return
-            self.plugin.update_frame_state(rv)
-        except Exception:
-            pass
-
+        if not self.plugin.cfg_enabled or not param.args:
+            return
+        rv = param.thisObject
+        canvas = param.args[0]
+        if rv is None or canvas is None:
+            return
+        self.plugin.prepare_frame(rv, canvas)
 
 class DrawChildHook(MethodHook):
     def __init__(self, plugin):
         self.plugin = plugin
 
     def before_hooked_method(self, param):
-        try:
-            rv = param.thisObject
-            if rv is None or len(param.args) < 2:
-                return
-            canvas = param.args[0]
-            child = param.args[1]
-            if canvas is None or child is None:
-                return
-
-            scale_x = self.plugin.get_child_scale(rv, child)
-            if scale_x < 0.998:
-                w = float(rv.getWidth())
-                top = float(child.getTop())
-                bottom = float(child.getBottom())
-
-                if self.plugin.get_setting("black_bg", True):
-                    inset = (w * (1.0 - scale_x)) / 2.0
-                    if inset > 0.5:
-                        p = self.plugin.get_black_paint()
-                        canvas.drawRect(0.0, top - 1.0, inset + 1.5, bottom + 1.0, p)
-                        canvas.drawRect(w - inset - 1.5, top - 1.0, w, bottom + 1.0, p)
-
-                canvas.save()
-                pivot_x = w / 2.0
-                pivot_y = (top + bottom) / 2.0
-                canvas.scale(scale_x, 1.0, pivot_x, pivot_y)
-                self.plugin.need_restore = True
-            else:
-                self.plugin.need_restore = False
-        except Exception:
-            self.plugin.need_restore = False
+        if not self.plugin.cfg_enabled or len(param.args) < 2:
+            return
+        rv = param.thisObject
+        canvas = param.args[0]
+        child = param.args[1]
+        if rv is None or canvas is None or child is None:
+            return
+        self.plugin.transform_child(rv, canvas, child)
 
     def after_hooked_method(self, param):
-        try:
-            if self.plugin.need_restore:
-                self.plugin.need_restore = False
-                canvas = param.args[0]
-                if canvas is not None:
-                    canvas.restore()
-        except Exception:
-            pass
+        if not self.plugin.cfg_enabled:
+            return
+        rv = param.thisObject
+        if rv is not None:
+            self.plugin.restore_child(rv, param.args[0])
 class ChatScrollAnimPlugin(BasePlugin):
     def __init__(self):
         super().__init__()
-        self.hooks = []
-        self.state = {}
-        self.dragging = {}
-        self.need_restore = False
-        self.sys_cls = None
-        self.black_paint = None
+        self._hooks = []
+        self.System = jclass("java.lang.System")
+        self.scroll_states = {}
+        self.velocities = {}
+        self._frame_cache = {}
+        self._saved_counts = {}
+        self._black_paint = None
 
-    def get_black_paint(self):
-        if self.black_paint is None:
+        # Кэш настроек (0 вызовов get_setting в горячих хуках!)
+        self.cfg_enabled = True
+        self.cfg_chats_enabled = True
+        self.cfg_chats_strength = 1
+        self.cfg_lists_enabled = True
+        self.cfg_lists_curve = 1
+        self.cfg_lists_strength = 1
+
+    def _reload_cache(self):
+        self.cfg_enabled = bool(self.get_setting("enabled", True))
+        self.cfg_chats_enabled = bool(self.get_setting("chats_enabled", True))
+        self.cfg_chats_strength = int(self.get_setting("chats_strength", 1))
+        self.cfg_lists_enabled = bool(self.get_setting("lists_enabled", True))
+        self.cfg_lists_curve = int(self.get_setting("lists_curve", 1))
+        self.cfg_lists_strength = int(self.get_setting("lists_strength", 1))
+
+    def on_setting_change(self, key, value):
+        self._reload_cache()
+
+    def _get_black_paint(self):
+        if self._black_paint is None:
+            Paint = jclass("android.graphics.Paint")
             p = Paint()
-            p.setStyle(Paint.Style.FILL)
             p.setARGB(255, 0, 0, 0)
-            self.black_paint = p
-        return self.black_paint
+            self._black_paint = p
+        return self._black_paint
 
-    def on_plugin_load(self):
+    def _is_chat_list(self, rv):
         try:
-            self.sys_cls = find_class("java.lang.System")
-            rv_cls = find_class("org.telegram.ui.Components.RecyclerListView")
-            base_rv = find_class("androidx.recyclerview.widget.RecyclerView")
-
-            if rv_cls is not None:
-                h1 = self.hook_all_methods(rv_cls, "dispatchDraw", DispatchDrawHook(self))
-                h2 = self.hook_all_methods(rv_cls, "drawChild", DrawChildHook(self))
-                if h1:
-                    self.hooks.extend(h1)
-                if h2:
-                    self.hooks.extend(h2)
-
-            if base_rv is not None:
-                h3 = self.hook_all_methods(base_rv, "onScrollStateChanged", ScrollStateHook(self))
-                if h3:
-                    self.hooks.extend(h3)
-            elif rv_cls is not None:
-                h3 = self.hook_all_methods(rv_cls, "onScrollStateChanged", ScrollStateHook(self))
-                if h3:
-                    self.hooks.extend(h3)
-        except Exception as e:
-            self.log(f"Load error: {e}")
-
-    def on_plugin_unload(self):
-        for h in self.hooks:
-            try:
-                self.unhook_method(h)
-            except Exception:
-                pass
-        self.hooks.clear()
-        self.state.clear()
-        self.dragging.clear()
-
-    def java_id(self, obj) -> int:
-        if self.sys_cls is not None:
-            return int(self.sys_cls.identityHashCode(obj))
-        return int(obj.hashCode())
-
-    def set_dragging(self, rv, is_drag: bool):
-        self.dragging[self.java_id(rv)] = is_drag
-
-    def is_target_rv(self, view) -> bool:
-        if not self.get_setting("enabled", True):
+            cls_name = str(rv.getClass().getName())
+            return "ChatListView" in cls_name or "ChatActivity" in cls_name
+        except Exception:
             return False
-        if self.get_setting("all_lists", False):
-            return True
+
+    def prepare_frame(self, rv, canvas):
+        rv_id = self.System.identityHashCode(rv)
+        is_chat = self._is_chat_list(rv)
+
+        if is_chat and not self.cfg_chats_enabled:
+            self._frame_cache.pop(rv_id, None)
+            return
+        if not is_chat and not self.cfg_lists_enabled:
+            self._frame_cache.pop(rv_id, None)
+            return
+
+        vel = self.velocities.get(rv_id, 0.0)
+        state = self.scroll_states.get(rv_id, 0)
+        if state == 1 or abs(vel) < 1.2:
+            self.velocities[rv_id] = vel * 0.85
+            self._frame_cache.pop(rv_id, None)
+            return
+
+        # Затухание скорости на каждом кадре
+        self.velocities[rv_id] = vel * 0.90
+
+        w = float(rv.getWidth())
+        h = float(rv.getHeight())
+        if w <= 0 or h <= 0:
+            self._frame_cache.pop(rv_id, None)
+            return
+
+        speed_factor = min(1.0, abs(vel) / 48.0)
+        idx = self.cfg_chats_strength if is_chat else self.cfg_lists_strength
+        idx = max(0, min(2, idx))
+        strength = STRENGTH_PRESETS[idx] * speed_factor
+
+        if strength < 0.002:
+            self._frame_cache.pop(rv_id, None)
+            return
+
+        # Отрисовка чёрных краёв без перезаписи обоев
+        paint = self._get_black_paint()
+        max_inset = w * strength * 0.55
+        if max_inset > 1.0:
+            canvas.drawRect(0.0, 0.0, max_inset, h, paint)
+            canvas.drawRect(w - max_inset, 0.0, w, h, paint)
+
+        self._frame_cache[rv_id] = (w, h, strength, is_chat)
+
+    def transform_child(self, rv, canvas, child):
+        rv_id = self.System.identityHashCode(rv)
+        data = self._frame_cache.get(rv_id)
+        if data is None:
+            return
+
+        w, h, strength, is_chat = data
         try:
-            adapter = view.getAdapter()
-            if adapter is None:
-                return False
-            ad_name = str(adapter.getClass().getSimpleName())
-            if "Dialogs" in ad_name:
-                return True
-            if "ChatActivity" in ad_name:
-                return bool(self.get_setting("enable_in_chat", False))
+            top = float(child.getTop())
+            bottom = float(child.getBottom())
+            cy = (top + bottom) * 0.5
+            norm = (cy / h) * 2.0 - 1.0  # -1..1 от центра экрана
+            norm = max(-1.0, min(1.0, norm))
+
+            if is_chat:
+                # Улучшенная мягкая параболическая кривая без резких заломов для постов ТГК и пузырей
+                child_h = max(1.0, bottom - top)
+                tall_damp = min(1.0, (h * 0.45) / max(child_h, h * 0.45))
+                curve = (1.0 - norm * norm) * tall_damp
+                scale_x = 1.0 - strength * 0.72 * curve
+            else:
+                # Списки приложения: кривая v1 или v2
+                if self.cfg_lists_curve == 0:
+                    curve = math.cos(norm * math.pi * 0.5)
+                else:
+                    curve = 1.0 - (norm * norm)
+                scale_x = 1.0 - strength * curve
+
+            scale_x = max(0.75, min(1.0, scale_x))
+            save_id = canvas.save()
+            self._saved_counts[rv_id] = save_id
+            canvas.scale(scale_x, 1.0, w * 0.5, cy)
         except Exception:
             pass
-        return False
 
-    def update_frame_state(self, rv):
-        rv_id = self.java_id(rv)
-        if not self.is_target_rv(rv):
-            self.state[rv_id] = [time.monotonic(), 0.0, 0, 0.0, 0.0]
-            return
+    def restore_child(self, rv, canvas):
+        rv_id = self.System.identityHashCode(rv)
+        save_id = self._saved_counts.pop(rv_id, None)
+        if save_id is not None and canvas is not None:
+            try:
+                canvas.restoreToCount(save_id)
+            except Exception:
+                pass
 
-        count = rv.getChildCount()
-        if count <= 0:
-            return
+    def on_plugin_load(self):
+        self._reload_cache()
+        rv_cls = find_class("androidx.recyclerview.widget.RecyclerView")
+        rlv_cls = find_class("org.telegram.ui.Components.RecyclerListView")
+        target_cls = rlv_cls if rlv_cls is not None else rv_cls
 
-        mid_child = rv.getChildAt(count // 2)
-        if mid_child is None:
-            return
+        if rv_cls is not None:
+            h1 = self.hook_all_methods(rv_cls, "onScrollStateChanged", ScrollStateHook(self))
+            h2 = self.hook_all_methods(rv_cls, "onScrolled", ScrolledHook(self))
+            for h in (h1, h2):
+                if h:
+                    self._hooks.extend(h if isinstance(h, list) else [h])
 
-        now = time.monotonic()
-        cur_y = float(mid_child.getTop())
-        cur_id = self.java_id(mid_child)
+        if target_cls is not None:
+            h3 = self.hook_all_methods(target_cls, "dispatchDraw", DispatchDrawHook(self))
+            h4 = self.hook_all_methods(target_cls, "drawChild", DrawChildHook(self))
+            for h in (h3, h4):
+                if h:
+                    self._hooks.extend(h if isinstance(h, list) else [h])
 
-        prev = self.state.get(rv_id)
-        if prev is None:
-            self.state[rv_id] = [now, cur_y, cur_id, 0.0, 0.0]
-            return
+    def on_plugin_unload(self):
+        for unhook in self._hooks:
+            try:
+                unhook.unhook()
+            except Exception:
+                pass
+        self._hooks.clear()
+        self._frame_cache.clear()
+        self._saved_counts.clear()
 
-        prev_time, prev_y, prev_id, smooth_speed, cur_depth = prev
-        dt = now - prev_time
-        if dt < 0.004:
-            return
-
-        clamped_dt = min(max(dt, 0.008), 0.032)
-
-        if cur_id == prev_id:
-            dy = abs(cur_y - prev_y)
-            inst_speed = dy / clamped_dt
-        else:
-            inst_speed = smooth_speed
-
-        smooth_speed = smooth_speed + (inst_speed - smooth_speed) * 0.35
-
-        ver_idx = self.get_setting("anim_version", 1)
-        strength_idx = self.get_setting("squeeze_strength", 1)
-
-        if ver_idx == 1:
-            scales = STRENGTH_MIN_SCALE_V2
-            min_speed = 950.0
-            speed_span = 3200.0
-        else:
-            scales = STRENGTH_MIN_SCALE_V1
-            min_speed = 750.0
-            speed_span = 2800.0
-
-        min_scale = scales[strength_idx] if 0 <= strength_idx < len(scales) else scales[1]
-        max_depth = 1.0 - min_scale
-
-        is_touching = self.dragging.get(rv_id, False)
-        if not is_touching and smooth_speed > min_speed:
-            factor = min(1.0, (smooth_speed - min_speed) / speed_span)
-            target_depth = max_depth * factor
-        else:
-            target_depth = 0.0
-
-        alpha = 0.25 if target_depth > cur_depth else 0.12
-        new_depth = cur_depth + (target_depth - cur_depth) * alpha
-        if new_depth < 0.002:
-            new_depth = 0.0
-
-        self.state[rv_id] = [now, cur_y, cur_id, smooth_speed, new_depth]
-        if new_depth > 0.0:
-            rv.postInvalidateOnAnimation()
-
-    def get_child_scale(self, rv, child) -> float:
-        prev = self.state.get(self.java_id(rv))
-        if prev is None:
-            return 1.0
-        depth = prev[4]
-        if depth <= 0.002:
-            return 1.0
-
-        rv_h = rv.getHeight()
-        if rv_h <= 0:
-            return 1.0
-        center_y = rv_h / 2.0
-        c_center = (child.getTop() + child.getBottom()) / 2.0
-        dist_norm = min(1.0, abs(c_center - center_y) / center_y)
-
-        ver_idx = self.get_setting("anim_version", 1)
-        curve_power = 0.65 if ver_idx == 1 else 0.78
-        curve = 1.0 - (dist_norm * dist_norm * curve_power)
-        return max(0.35, 1.0 - (depth * curve))
-
-    def create_settings(self) -> List[Any]:
+    def create_settings(self):
+        self._reload_cache()
         return [
-            Header(text="Основные настройки"),
+            Header(text="Общие настройки"),
             Switch(
                 key="enabled",
-                text="Анимация в списке чатов",
-                subtext="Включает вогнутое сжатие при быстром свайпе",
+                text="Включить анимацию прокрутки",
                 default=True,
-                icon="msg_chats_remove",
+                subtext="Плавное вогнутое сужение 120 FPS при инерции (отключается при удержании пальца)"
             ),
             Divider(),
-            Header(text="Физика и поведение"),
-            Selector(
-                key="anim_version",
-                text="Профиль кривой",
-                default=1,
-                items=VERSION_NAMES,
-                icon="msg_custom_theme",
-            ),
-            Selector(
-                key="squeeze_strength",
-                text="Сила сжатия",
-                default=1,
-                items=STRENGTH_NAMES,
-                icon="msg_speed",
-            ),
+            Header(text="Внутри переписок (Чаты и ТГК)"),
             Switch(
-                key="black_bg",
-                text="Чёрные поля по бокам",
-                subtext="Затемняет края экрана при сужении без замены обоев",
+                key="chats_enabled",
+                text="Анимация в чатах и каналах",
                 default=True,
-                icon="msg_theme",
+                subtext="Мягкая параболическая кривая с адаптацией под высоту постов"
+            ),
+            Selector(
+                key="chats_strength",
+                text="Сила эффекта в переписках",
+                default=1,
+                items=STRENGTH_LABELS
             ),
             Divider(),
-            Header(text="Область применения"),
+            Header(text="Все списки приложения (Диалоги, Настройки)"),
             Switch(
-                key="enable_in_chat",
-                text="Внутри переписок",
-                subtext="Применять эффект при прокрутке сообщений в чате",
-                default=False,
-                icon="msg_message",
+                key="lists_enabled",
+                text="Анимация в списках",
+                default=True,
+                subtext="Работает в списке чатов, настройках и контактах"
             ),
-            Switch(
-                key="all_lists",
-                text="Все списки в приложении",
-                subtext="Контакты, настройки, участники групп и другие меню",
-                default=False,
-                icon="msg_list",
+            Selector(
+                key="lists_curve",
+                text="Версия кривой для списков",
+                default=1,
+                items=["Кривая v1 (косинусная)", "Кривая v2 (параболическая)"]
+            ),
+            Selector(
+                key="lists_strength",
+                text="Сила эффекта в списках",
+                default=1,
+                items=STRENGTH_LABELS
             ),
         ]
