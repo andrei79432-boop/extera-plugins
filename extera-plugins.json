@@ -3,7 +3,7 @@
   "name": "itsmert1k Plugins",
   "author": "@itsmert1k",
   "icon": "https://raw.githubusercontent.com/andrei79432-boop/extera-plugins/main/repo.jpg",
-  "updated_at": "2026-12-26T21:43:36Z",
+  "updated_at": "2026-12-27T06:39:27Z",
   "plugins": [
     {
       "id": "chat_scroll_anim",
@@ -21,14 +21,14 @@
     {
       "id": "universal_bold_font",
       "name": "Universal Bold Font",
-      "description": "Делает шрифт по всему интерфейсу Telegram (чаты, поле ввода, меню) жирнее без увеличения размера или применяет пиксельный шрифт Minecraft.",
+      "description": "Делает шрифт по всему интерфейсу Telegram (посты в ТГК, названия каналов, чаты, поле ввода) жирнее или применяет шрифт Minecraft с настройкой размера.",
       "author": "@itsmert1k • Gemini",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "icon": "Vidzhst/1",
       "file": "plugins/universal_bold_font.plugin",
-      "sha256": "6b8b84c2958c5d509cb6251281507481f26f250026546dd72cd6234f2819bbd8",
-      "size": 6255,
-      "updated_at": "2026-12-26T21:43:36Z"
+      "sha256": "eb29fbbf63a25dad8f13e601c6f54721fd9966dd384cfb7008135b36c8ec7b08",
+      "size": 10045,
+      "updated_at": "2026-12-27T06:39:27Z"
     }
   ]
 }
