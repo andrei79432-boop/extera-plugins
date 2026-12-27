@@ -1,4 +1,3 @@
-
 import os
 import urllib.request
 from base_plugin import BasePlugin, MethodHook
@@ -8,11 +7,12 @@ from java import jclass
 
 __id__ = "universal_bold_font"
 __name__ = "Universal Bold Font"
-__description__ = "Делает шрифт по всему интерфейсу Telegram (чаты, поле ввода, меню) жирнее без увеличения размера или применяет пиксельный шрифт Minecraft."
+__description__ = "Делает шрифт по всему интерфейсу Telegram (посты в ТГК, названия каналов, чаты, поле ввода) жирнее или применяет шрифт Minecraft с настройкой размера."
 __author__ = "@itsmert1k • Gemini"
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 __icon__ = "Vidzhst/1"
 __min_version__ = "13.1.1"
+
 MINECRAFT_FONT_URL = "".join([
     "https://",
     "raw.",
@@ -25,6 +25,8 @@ MINECRAFT_FONT_URL = "".join([
     "minecraft.ttf"
 ])
 
+SCALES = [0.75, 0.85, 0.90, 1.0, 1.10, 1.20]
+
 def _is_ru():
     try:
         LocaleController = jclass("org.telegram.messenger.LocaleController")
@@ -33,58 +35,87 @@ def _is_ru():
     except Exception:
         return False
 
-class TypefaceHook(MethodHook):
+class TypefaceReturnHook(MethodHook):
     def __init__(self, plugin):
         self.plugin = plugin
 
     def after_hooked_method(self, param):
         if not self.plugin.get_setting("enabled", True):
             return
-        mode = self.plugin.get_setting("mode", 0)
         res = param.getResult()
         if res is None:
             return
-        try:
-            Typeface = jclass("android.graphics.Typeface")
-            if mode == 1:
-                param.setResult(Typeface.create(res, Typeface.BOLD))
-            elif mode == 2:
-                mc_tf = self.plugin.get_minecraft_typeface()
-                if mc_tf is not None:
-                    param.setResult(mc_tf)
-        except Exception:
-            pass
+        tf = self.plugin.transform_typeface(res)
+        if tf is not None:
+            param.setResult(tf)
 
-class ViewFontHook(MethodHook):
+class SetTypefaceArgHook(MethodHook):
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def before_hooked_method(self, param):
+        if not self.plugin.get_setting("enabled", True):
+            return
+        if not param.args or len(param.args) == 0:
+            return
+        tf = self.plugin.transform_typeface(param.args[0])
+        if tf is not None:
+            param.args[0] = tf
+        target = param.thisObject
+        if target is not None and self.plugin.get_setting("mode", 0) == 0:
+            self.plugin.apply_fake_bold(target)
+
+class ViewInitHook(MethodHook):
     def __init__(self, plugin):
         self.plugin = plugin
 
     def after_hooked_method(self, param):
         if not self.plugin.get_setting("enabled", True):
             return
-        mode = self.plugin.get_setting("mode", 0)
         target = param.thisObject
-        if target is None:
+        if target is not None:
+            self.plugin.apply_to_target(target)
+
+class TextSizeHook(MethodHook):
+    def __init__(self, plugin, is_int=False):
+        self.plugin = plugin
+        self.is_int = is_int
+
+    def before_hooked_method(self, param):
+        if not self.plugin.get_setting("enabled", True):
+            return
+        scale = self.plugin.get_scale()
+        if abs(scale - 1.0) < 0.01 or not param.args:
             return
         try:
-            if mode == 0:
-                if hasattr(target, "setFakeBoldText"):
-                    target.setFakeBoldText(True)
-                elif hasattr(target, "getPaint"):
-                    paint = target.getPaint()
-                    if paint is not None:
-                        paint.setFakeBoldText(True)
-            elif mode == 2:
-                mc_tf = self.plugin.get_minecraft_typeface()
-                if mc_tf is not None and hasattr(target, "setTypeface"):
-                    target.setTypeface(mc_tf)
+            orig = float(param.args[0])
+            if orig > 0:
+                new_val = orig * scale
+                if self.is_int:
+                    param.args[0] = jclass("java.lang.Integer")(max(1, int(round(new_val))))
+                else:
+                    param.args[0] = jclass("java.lang.Float")(new_val)
         except Exception:
             pass
+
+class ThemeResourcesHook(MethodHook):
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def after_hooked_method(self, param):
+        if self.plugin.get_setting("enabled", True):
+            self.plugin.patch_theme_paints()
 class UniversalBoldFontPlugin(BasePlugin):
     def __init__(self):
         super().__init__()
         self._hooks = []
         self._mc_tf = None
+
+    def get_scale(self):
+        idx = self.get_setting("scale_idx", 3)
+        if 0 <= idx < len(SCALES):
+            return SCALES[idx]
+        return 1.0
 
     def _get_mc_font_path(self):
         try:
@@ -110,10 +141,92 @@ class UniversalBoldFontPlugin(BasePlugin):
             self._mc_tf = None
         return self._mc_tf
 
+    def transform_typeface(self, base_tf):
+        mode = self.get_setting("mode", 0)
+        try:
+            Typeface = jclass("android.graphics.Typeface")
+            if mode == 1:
+                return Typeface.create(base_tf, Typeface.BOLD) if base_tf is not None else Typeface.DEFAULT_BOLD
+            elif mode == 2:
+                return self.get_minecraft_typeface()
+        except Exception:
+            pass
+        return None
+
+    def apply_fake_bold(self, target):
+        try:
+            if hasattr(target, "setFakeBoldText"):
+                target.setFakeBoldText(True)
+            elif hasattr(target, "getPaint"):
+                p = target.getPaint()
+                if p is not None:
+                    p.setFakeBoldText(True)
+        except Exception:
+            pass
+
+    def apply_to_target(self, target):
+        mode = self.get_setting("mode", 0)
+        if mode == 0:
+            self.apply_fake_bold(target)
+        else:
+            tf = self.transform_typeface(None)
+            if tf is not None:
+                try:
+                    if hasattr(target, "setTypeface"):
+                        target.setTypeface(tf)
+                except Exception:
+                    pass
+
+    def patch_theme_paints(self):
+        try:
+            Theme = find_class("org.telegram.ui.ActionBar.Theme")
+            if Theme is None:
+                return
+            fields = [
+                "chat_msgTextPaint", "chat_msgTextPaintOneEmoji",
+                "chat_msgTextPaintTwoEmoji", "chat_msgTextPaintThreeEmoji",
+                "dialogs_namePaint", "dialogs_nameEncryptedPaint",
+                "dialogs_messagePaint", "dialogs_messagePrintingPaint",
+                "chat_namePaint", "chat_timePaint", "chat_replyNamePaint",
+                "chat_replyTextPaint", "chat_forwardNamePaint"
+            ]
+            for name in fields:
+                try:
+                    f = Theme.getDeclaredField(name)
+                    f.setAccessible(True)
+                    paint = f.get(None)
+                    if paint is not None:
+                        self.apply_to_target(paint)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    def _safe_hook(self, cls_name, method_name, hook_obj, is_ctor=False):
+        try:
+            cls = find_class(cls_name)
+            if cls is None:
+                return
+            res = self.hook_all_constructors(cls, hook_obj) if is_ctor else self.hook_all_methods(cls, method_name, hook_obj)
+            if res:
+                self._hooks.extend(res if isinstance(res, list) else [res])
+        except Exception:
+            pass
+
     def on_plugin_load(self):
         if self.get_setting("mode", 0) == 2:
             self.get_minecraft_typeface()
-        self._install_hooks()
+        self._safe_hook("org.telegram.messenger.AndroidUtilities", "getTypeface", TypefaceReturnHook(self))
+        self._safe_hook("android.graphics.Paint", "setTypeface", SetTypefaceArgHook(self))
+        self._safe_hook("org.telegram.ui.ActionBar.SimpleTextView", "setTypeface", SetTypefaceArgHook(self))
+        self._safe_hook("android.text.TextPaint", None, ViewInitHook(self), is_ctor=True)
+        self._safe_hook("org.telegram.ui.Components.EditTextBoldCursor", None, ViewInitHook(self), is_ctor=True)
+        self._safe_hook("org.telegram.ui.ActionBar.SimpleTextView", None, ViewInitHook(self), is_ctor=True)
+        self._safe_hook("android.graphics.Paint", "setTextSize", TextSizeHook(self, False))
+        self._safe_hook("org.telegram.ui.ActionBar.SimpleTextView", "setTextSize", TextSizeHook(self, True))
+        self._safe_hook("org.telegram.ui.ActionBar.Theme", "createChatResources", ThemeResourcesHook(self))
+        self._safe_hook("org.telegram.ui.ActionBar.Theme", "createDialogsResources", ThemeResourcesHook(self))
+        self.patch_theme_paints()
 
     def on_plugin_unload(self):
         for unhook in self._hooks:
@@ -122,30 +235,6 @@ class UniversalBoldFontPlugin(BasePlugin):
             except Exception:
                 pass
         self._hooks.clear()
-
-    def _safe_hook_constructors(self, class_name, hook_obj):
-        try:
-            cls = find_class(class_name)
-            if cls is not None:
-                res = self.hook_all_constructors(cls, hook_obj)
-                if res:
-                    self._hooks.extend(res if isinstance(res, list) else [res])
-        except Exception:
-            pass
-
-    def _install_hooks(self):
-        try:
-            android_utils = find_class("org.telegram.messenger.AndroidUtilities")
-            if android_utils is not None:
-                res = self.hook_all_methods(android_utils, "getTypeface", TypefaceHook(self))
-                if res:
-                    self._hooks.extend(res if isinstance(res, list) else [res])
-        except Exception:
-            pass
-
-        self._safe_hook_constructors("android.text.TextPaint", ViewFontHook(self))
-        self._safe_hook_constructors("org.telegram.ui.Components.EditTextBoldCursor", ViewFontHook(self))
-        self._safe_hook_constructors("org.telegram.ui.ActionBar.SimpleTextView", ViewFontHook(self))
 
     def create_settings(self):
         ru = _is_ru()
@@ -167,5 +256,11 @@ class UniversalBoldFontPlugin(BasePlugin):
                     "System Bold (жирное начертание)" if ru else "System Bold (bold typeface)",
                     "Minecraft (шрифт Minecraft Rus)" if ru else "Minecraft (Minecraft Rus font)"
                 ]
+            ),
+            Selector(
+                key="scale_idx",
+                text="Масштаб размера шрифта" if ru else "Font Size Scale",
+                default=3,
+                items=["75%", "85%", "90%", "100% (стандарт)", "110%", "120%"]
             ),
         ]
